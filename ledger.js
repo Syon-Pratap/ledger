@@ -584,23 +584,30 @@
   // ── poker sessions ────────────────────────────────────────────────────────
 
   /**
-   * A session is a night at the table. Buy-ins are the recorded, witnessed
-   * number; cash-outs are what the chips counted to at the end.
+   * A session is a night at the table.
    *
-   *     net = cash out − (buy-ins × buy-in value)
+   * Buy-ins run the tally while the game is on: one buy-in is 100 down, two is
+   * 200 down. A cash-out then *replaces* that with the result itself — −80
+   * means 80 down, full stop, whatever was bought in along the way. It is the
+   * number people say out loud at the end of a night, so it is the number they
+   * type, rather than a chip count the app subtracts buy-ins from.
    *
-   * Nobody has cashed out yet means net is simply what they are down.
+   *     no cash-out yet   net = −(buy-ins × buy-in value)
+   *     cash-out entered  net = the cash-out
    */
   function newSession(buyIn) {
     return { buyIn: buyIn || 100, players: [] }
+  }
+
+  function settled(p) {
+    return p.cashOut !== null && p.cashOut !== undefined
   }
 
   function sessionNets(session) {
     return session.players.map(function (p) {
       return {
         name: p.name,
-        net: (p.cashOut === null || p.cashOut === undefined ? 0 : p.cashOut) -
-          p.buyIns * session.buyIn,
+        net: settled(p) ? p.cashOut : -p.buyIns * session.buyIn,
       }
     })
   }
@@ -616,9 +623,7 @@
       up: up,
       down: down,
       discrepancy: up - down,
-      pending: session.players.filter(function (p) {
-        return p.cashOut === null || p.cashOut === undefined
-      }).length,
+      pending: session.players.filter(function (p) { return !settled(p) }).length,
     }
   }
 
@@ -667,14 +672,12 @@
       ok: true,
       moved: move,
       direction: sign < 0 ? 'down' : 'up',
-      players: session.players.map(function (p) {
+      // The adjustment lands on the cash-out, which is the result itself, so a
+      // balanced player's number is simply their net after the move.
+      players: session.players.map(function (p, i) {
         var d = delta[key(p.name)] || 0
         if (!d) return { name: p.name, buyIns: p.buyIns, cashOut: p.cashOut }
-        return {
-          name: p.name,
-          buyIns: p.buyIns,
-          cashOut: (p.cashOut === null || p.cashOut === undefined ? 0 : p.cashOut) + d,
-        }
+        return { name: p.name, buyIns: p.buyIns, cashOut: nets[i].net + d }
       }),
       adjustments: winners.map(function (n, i) {
         return { name: n.name, amount: sign * whole[i] }

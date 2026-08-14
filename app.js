@@ -282,14 +282,20 @@
       h += '<span class="chips">' + p.buyIns + ' × ' + L.rupees(s.buyIn) + '</span>'
       h += '<button class="tiny" data-a="buyin-more" data-v="' + esc(p.name) + '">+</button>'
       h += '</div>'
+      // The placeholder is what they are down on buy-ins alone, which is the
+      // number the field replaces the moment anything is typed into it.
       h += '<label class="cashout"><span>cash out</span>'
       h += '<input type="number" inputmode="numeric" step="1" data-cashout="' + esc(p.name) + '" ' +
-        'placeholder="—" value="' + (p.cashOut === null || p.cashOut === undefined ? '' : p.cashOut) + '" /></label>'
+        'placeholder="' + (-p.buyIns * s.buyIn) + '" value="' +
+        (p.cashOut === null || p.cashOut === undefined ? '' : p.cashOut) + '" /></label>'
       h += '<button class="tiny ghost" data-a="drop-player" data-v="' + esc(p.name) + '" title="remove">×</button>'
       h += '</div>'
       h += '</li>'
     })
     h += '</ul>'
+    h += '<p class="note">Cash out is the result itself, not a chip count — ' +
+      '<b>−80</b> means 80 down, whatever was bought in along the way. ' +
+      'Leave it blank and the buy-ins stand.</p>'
     h += '<div class="plan-actions"><button data-a="add-player">Add a player</button>'
     h += '<button class="danger" data-a="session-clear">Clear table</button></div>'
     h += '</section>'
@@ -302,15 +308,15 @@
       'Discrepancy',
       L.signed(t.discrepancy),
       t.discrepancy === 0 ? 'flat' : 'warn',
-      t.discrepancy === 0 ? 'chips match the money' :
-        t.discrepancy > 0 ? 'more chips than money went in' : 'chips are missing'
+      t.discrepancy === 0 ? 'the night adds up' :
+        t.discrepancy > 0 ? 'more won than lost' : 'more lost than won'
     )
     h += '</section>'
 
     if (t.pending) {
       h += '<p class="note">' + t.pending + (t.pending === 1 ? ' player has' : ' players have') +
         ' no cash-out yet, and ' + (t.pending === 1 ? 'counts' : 'count') +
-        ' as having lost the lot.</p>'
+        ' as down their buy-ins.</p>'
     }
 
     h += '<section class="actions">'

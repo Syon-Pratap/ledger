@@ -17,7 +17,7 @@ Every path is relative, so it works from `username.github.io/ledger/` with no
 configuration.
 
 **Checking the maths:** open `tests.html` in a browser, or run `node tests.js`
-in a terminal. Same 148 assertions either way.
+in a terminal. Same 151 assertions either way.
 
 ## The sign convention
 
@@ -121,11 +121,16 @@ night does. Typing a name that already exists quietly seats the ledger's
 spelling instead of making a second person.
 
 Everyone starts one buy-in down. **+** and **−** add and return buy-ins, each
-one worth the buy-in value. **Cash out** is what their chips counted to;
-leaving it blank means they lost the lot.
+one worth the buy-in value — that is what runs the tally while the game is on.
+
+**Cash out** is the result itself, not a chip count. `-80` means 80 down, full
+stop, whatever was bought in along the way; it *replaces* the buy-in tally
+rather than being counted against it. It is the number people say out loud at
+the end of a night, so it is the number they type.
 
 ```
-net = cash out − (buy-ins × buy-in)
+no cash-out yet    net = −(buy-ins × buy-in)
+cash-out entered   net = the cash-out
 ```
 
 Below the table: what the winners are up, what the losers are down, and the
@@ -135,9 +140,10 @@ Below the table: what the winners are up, what the losers are down, and the
   proportion to how much they are up. Whole rupees, with the odd leftover
   rupee going to the largest fraction rather than being spread as paise.
   Buy-ins are never touched — they are the number everyone watched being
-  counted, so a mismatch belongs on the cash-out side. Too many chips and the
-  winners come down; too few and they go up. It cannot push a winner below
-  zero, because the excess can never exceed what the winners hold between them.
+  counted, so a mismatch belongs on the cash-out side. More won than lost and
+  the winners come down; more lost than won and they go up. It cannot push a
+  winner below zero, because the excess can never exceed what the winners hold
+  between them.
 - **Add to ledger** folds the night in — winners' balances rise, losers' fall,
   anyone new is appended. It is only enabled at a discrepancy of zero, which is
   what stops a miscounted night from quietly corrupting the ledger. The table
@@ -157,7 +163,7 @@ the numbers as text whenever you want them.
 | `app.js` | State, rendering, persistence. |
 | `index.html` | The shell. |
 | `styles.css` | Mobile first; the desktop rules are one media query at the bottom. |
-| `tests.js` | 148 assertions. Runs in node or the browser. |
+| `tests.js` | 151 assertions. Runs in node or the browser. |
 | `tests.html` | The same assertions, rendered. |
 
 ## Adding a tab later

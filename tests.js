@@ -425,10 +425,17 @@
       eq('two buy-ins is 200 down', L.sessionNets(table([['Ana', 2]]))[0].net, -200)
       eq('handing one back is 100 down again', L.sessionNets(table([['Ana', 1]]))[0].net, -100)
       eq('a bigger buy-in scales', L.sessionNets(table([['Ana', 2]], 500))[0].net, -1000)
-      eq('cashing out above your buy-ins is a win', L.sessionNets(table([['Ana', 2, 250]]))[0].net, 50)
-      eq('cashing out nothing is the full loss', L.sessionNets(table([['Ana', 2, 0]]))[0].net, -200)
 
-      var night = table([['Ana', 1, 200], ['Ben', 1, 150], ['Cal', 1, 0]])
+      // The cash-out is the result itself. It replaces the buy-in tally rather
+      // than being counted against it: -80 means 80 down, however many buy-ins
+      // went in along the way.
+      eq('a cash-out is the result, not a chip count', L.sessionNets(table([['Ana', 2, -80]]))[0].net, -80)
+      eq('and buy-ins do not get subtracted again', L.sessionNets(table([['Ana', 5, -80]]))[0].net, -80)
+      eq('a positive cash-out is a win of that much', L.sessionNets(table([['Ana', 2, 50]]))[0].net, 50)
+      eq('zero is breaking even, not losing it all', L.sessionNets(table([['Ana', 2, 0]]))[0].net, 0)
+      eq('blank is still down the buy-ins', L.sessionNets(table([['Ana', 2]]))[0].net, -200)
+
+      var night = table([['Ana', 1, 100], ['Ben', 1, 50], ['Cal', 1, -100]])
       var t = L.sessionTotals(night)
       eq('total up', t.up, 150)
       eq('total down', t.down, 100)
@@ -455,7 +462,7 @@
       eq('the loser was not touched', L.sessionNets(after)[2].net, -100)
 
       // Too little on the table instead: the winners come up.
-      var short = L.balanceSession(table([['Ana', 1, 150], ['Ben', 1, 0]]))
+      var short = L.balanceSession(table([['Ana', 1, 50], ['Ben', 1, -100]]))
       eq('shortfall accepted', short.ok, true)
       eq('it went onto the winners', short.direction, 'up')
       eq('Ana gains 50', short.adjustments[0].amount, 50)
@@ -465,20 +472,20 @@
         0
       )
 
-      eq('a balanced session refuses', L.balanceSession(table([['Ana', 1, 200], ['Ben', 1, 0]])).ok, false)
-      var noWinners = L.balanceSession(table([['Ana', 1, 0], ['Ben', 1, 50]]))
+      eq('a balanced session refuses', L.balanceSession(table([['Ana', 1, 100], ['Ben', 1, -100]])).ok, false)
+      var noWinners = L.balanceSession(table([['Ana', 1, -100], ['Ben', 1, -50]]))
       eq('nobody up refuses', noWinners.ok, false)
       eq('and says why', noWinners.reason, 'nobody is up, so there is nothing to move')
 
       // The excess can never exceed what the winners hold, so nobody is pushed
       // below zero however lopsided the night was.
-      var lopsided = L.balanceSession(table([['Ana', 1, 300], ['Ben', 1, 50]]))
+      var lopsided = L.balanceSession(table([['Ana', 1, 200], ['Ben', 1, -50]]))
       eq('a lopsided night still balances', L.sessionTotals({ buyIn: 100, players: lopsided.players }).discrepancy, 0)
       eq('and the winner stays above zero', L.sessionNets({ buyIn: 100, players: lopsided.players })[0].net, 50)
 
       // An awkward split: 100 across three winners is 33.33 each.
       var thirds = L.balanceSession(
-        table([['Ana', 1, 200], ['Ben', 1, 200], ['Cal', 1, 200], ['Dev', 1, 0], ['Eve', 1, 0]])
+        table([['Ana', 1, 100], ['Ben', 1, 100], ['Cal', 1, 100], ['Dev', 1, -100], ['Eve', 1, -100]])
       )
       eq('thirds still add up exactly', L.sessionTotals({ buyIn: 100, players: thirds.players }).discrepancy, 0)
       eq(
