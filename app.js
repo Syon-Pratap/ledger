@@ -13,11 +13,11 @@
 
   var STORE = 'ledger.v1'
 
-  var S = { entries: [], plan: null }
+  var S = { entries: [], plan: null, session: null }
 
   var ui = {
     tab: 'ledger',
-    modal: null, // 'export' | 'import' | 'payment' | 'plan'
+    modal: null, // 'export' | 'import' | 'payment' | 'plan' | 'player'
     step: 1,
     payers: {}, // name -> true, while the plan wizard is open
     priority: [], // names, in the order they were added
@@ -33,13 +33,22 @@
   function load() {
     try {
       var raw = localStorage.getItem(STORE)
-      if (!raw) return { entries: [], plan: null }
-      var parsed = JSON.parse(raw)
-      if (!parsed || !Array.isArray(parsed.entries)) return { entries: [], plan: null }
-      return { entries: parsed.entries, plan: parsed.plan || null }
+      var parsed = raw ? JSON.parse(raw) : null
+      if (!parsed || !Array.isArray(parsed.entries)) return blank()
+      return {
+        entries: parsed.entries,
+        plan: parsed.plan || null,
+        session: parsed.session && Array.isArray(parsed.session.players)
+          ? parsed.session
+          : L.newSession(),
+      }
     } catch (e) {
-      return { entries: [], plan: null }
+      return blank()
     }
+  }
+
+  function blank() {
+    return { entries: [], plan: null, session: L.newSession() }
   }
 
   function persist() {
@@ -60,6 +69,17 @@
 
   function names() {
     return L.sortEntries(S.entries).map(function (e) { return e.name })
+  }
+
+  function seated(name) {
+    return S.session.players.some(function (p) { return L.key(p.name) === L.key(name) })
+  }
+
+  function player(name) {
+    for (var i = 0; i < S.session.players.length; i++) {
+      if (L.key(S.session.players[i].name) === L.key(name)) return S.session.players[i]
+    }
+    return null
   }
 
   function when(iso) {
@@ -100,13 +120,14 @@
     h += '<button class="ghost" data-a="import">Import</button>'
     h += '</header>'
 
-    // One tab today. Adding another is a case in this list plus a branch below.
+    // A new tab is a button here and a branch below.
     h += '<nav class="tabs">'
     h += '<button class="' + (ui.tab === 'ledger' ? 'active' : '') + '" data-a="tab" data-v="ledger">Ledger</button>'
+    h += '<button class="' + (ui.tab === 'poker' ? 'active' : '') + '" data-a="tab" data-v="poker">Poker</button>'
     h += '</nav>'
 
     h += '<main>'
-    h += ui.tab === 'ledger' ? renderLedger(t) : ''
+    h += ui.tab === 'poker' ? renderPoker() : renderLedger(t)
     h += '</main>'
 
     if (ui.flash) h += '<div class="flash">' + esc(ui.flash) + '</div>'
@@ -221,6 +242,91 @@
     return h
   }
 
+  // ── render: poker ─────────────────────────────────────────────────────────
+
+  function renderPoker() {
+    var s = S.session
+    var h = ''
+
+    if (!s.players.length) {
+      h += '<section class="panel empty">'
+      h += '<h2>No one at the table</h2>'
+      h += '<p class="note">Set the buy-in, then add players. Everyone starts one ' +
+        'buy-in down, and the buy-in locks once somebody is seated.</p>'
+      h += '<label class="field"><span>Buy-in</span>'
+      h += '<input type="number" data-buyin="1" inputmode="numeric" step="1" min="1" value="' + s.buyIn + '" /></label>'
+      h += '<div class="row"><button class="primary" data-a="add-player">Add a player</button></div>'
+      h += '</section>'
+      return h
+    }
+
+    var nets = L.sessionNets(s)
+    var t = L.sessionTotals(s)
+
+    h += '<section class="panel">'
+    h += '<div class="plan-head"><h2>The table</h2>'
+    h += '<span class="when">buy-in ' + L.rupees(s.buyIn) + '</span></div>'
+
+    h += '<ul class="players">'
+    s.players.forEach(function (p, i) {
+      var net = nets[i].net
+      h += '<li>'
+      h += '<div class="prow-top">'
+      h += '<span class="who">' + esc(p.name) + '</span>'
+      h += '<span class="amt ' + (net > 0 ? 'up' : net < 0 ? 'down' : 'flat') + '">' + L.signed(net) + '</span>'
+      h += '</div>'
+
+      h += '<div class="prow-bot">'
+      h += '<div class="stepper">'
+      h += '<button class="tiny" data-a="buyin-less" data-v="' + esc(p.name) + '"' + (p.buyIns ? '' : ' disabled') + '>−</button>'
+      h += '<span class="chips">' + p.buyIns + ' × ' + L.rupees(s.buyIn) + '</span>'
+      h += '<button class="tiny" data-a="buyin-more" data-v="' + esc(p.name) + '">+</button>'
+      h += '</div>'
+      h += '<label class="cashout"><span>cash out</span>'
+      h += '<input type="number" inputmode="numeric" step="1" data-cashout="' + esc(p.name) + '" ' +
+        'placeholder="—" value="' + (p.cashOut === null || p.cashOut === undefined ? '' : p.cashOut) + '" /></label>'
+      h += '<button class="tiny ghost" data-a="drop-player" data-v="' + esc(p.name) + '" title="remove">×</button>'
+      h += '</div>'
+      h += '</li>'
+    })
+    h += '</ul>'
+    h += '<div class="plan-actions"><button data-a="add-player">Add a player</button>'
+    h += '<button class="danger" data-a="session-clear">Clear table</button></div>'
+    h += '</section>'
+
+    // The tally, below the table, as it would be called out at the end of a night.
+    h += '<section class="cards">'
+    h += card('Up', L.rupees(t.up), 'up', 'won between them')
+    h += card('Down', L.rupees(t.down), 'down', 'lost between them')
+    h += card(
+      'Discrepancy',
+      L.signed(t.discrepancy),
+      t.discrepancy === 0 ? 'flat' : 'warn',
+      t.discrepancy === 0 ? 'chips match the money' :
+        t.discrepancy > 0 ? 'more chips than money went in' : 'chips are missing'
+    )
+    h += '</section>'
+
+    if (t.pending) {
+      h += '<p class="note">' + t.pending + (t.pending === 1 ? ' player has' : ' players have') +
+        ' no cash-out yet, and ' + (t.pending === 1 ? 'counts' : 'count') +
+        ' as having lost the lot.</p>'
+    }
+
+    h += '<section class="actions">'
+    h += '<button data-a="session-balance"' + (t.discrepancy === 0 ? ' disabled' : '') + '>Balance</button>'
+    h += '<button class="primary" data-a="session-add"' + (t.discrepancy === 0 ? '' : ' disabled') + '>Add to ledger</button>'
+    h += '</section>'
+
+    if (t.discrepancy !== 0) {
+      h += '<p class="note">The night has to come to zero before it can go on the ledger. ' +
+        '<b>Balance</b> closes the gap by moving only the people who are up, in proportion ' +
+        'to how much they are up.</p>'
+    }
+
+    return h
+  }
+
   // ── render: modals ────────────────────────────────────────────────────────
 
   function renderModal() {
@@ -230,7 +336,8 @@
         : ui.modal === 'import' ? modalImport()
           : ui.modal === 'payment' ? modalPayment()
             : ui.modal === 'plan' ? modalPlan()
-              : ''
+              : ui.modal === 'player' ? modalPlayer()
+                : ''
     return '<div class="scrim" data-a="close"></div><div class="sheet" role="dialog">' + body + '</div>'
   }
 
@@ -309,6 +416,45 @@
     if (ui.error) h += '<p class="bad">' + esc(ui.error) + '</p>'
 
     h += '<div class="row"><button class="primary" data-a="pay-commit">Record payment</button></div>'
+    return h
+  }
+
+  /**
+   * Two ways in, and the order matters. Picking off the ledger is first and
+   * is the normal route — it is what stops the same person being entered twice
+   * under two spellings. Typing a name is the exception, kept separate.
+   */
+  function modalPlayer() {
+    var h = modalHead('Add a player', 'Everyone starts one buy-in down.')
+
+    var available = L.sortEntries(S.entries).filter(function (e) { return !seated(e.name) })
+
+    if (S.entries.length) {
+      h += '<p class="note">From the ledger:</p>'
+      if (available.length) {
+        h += '<ul class="picks">'
+        available.forEach(function (e) {
+          h += '<li><button class="rowbtn" data-a="seat-known" data-v="' + esc(e.name) + '">'
+          h += '<span class="who">' + esc(e.name) + '</span>'
+          h += '<span class="amt ' + (e.amount > 0 ? 'up' : e.amount < 0 ? 'down' : 'flat') + '">' +
+            L.signed(e.amount) + '</span></button></li>'
+        })
+        h += '</ul>'
+      } else {
+        h += '<p class="note">Everyone in the ledger is already at the table.</p>'
+      }
+    } else {
+      h += '<p class="note">The ledger is empty, so there is nobody to pick from yet.</p>'
+    }
+
+    h += '<details' + (S.entries.length ? '' : ' open') + '>'
+    h += '<summary>Someone new</summary>'
+    h += '<label class="field"><span>Name — they will be added to the ledger when the night is</span>'
+    h += '<input id="new-player" type="text" autocomplete="off" spellcheck="false" placeholder="Name" /></label>'
+    h += '<div class="row"><button data-a="seat-new">Add to the table</button></div>'
+    h += '</details>'
+
+    if (ui.error) h += '<p class="bad">' + esc(ui.error) + '</p>'
     return h
   }
 
@@ -748,6 +894,118 @@
         flash('Plan deleted')
         break
       }
+
+      // ── poker ─────────────────────────────────────────────────────────────
+
+      case 'add-player':
+        ui.modal = 'player'
+        ui.error = ''
+        render()
+        break
+
+      case 'seat-known':
+        if (seated(v)) break
+        S.session.players.push({ name: v, buyIns: 1, cashOut: null })
+        ui.error = ''
+        render()
+        flash(v + ' is in for ' + L.rupees(S.session.buyIn))
+        break
+
+      case 'seat-new': {
+        var typed = (document.getElementById('new-player').value || '').trim()
+        if (!typed) {
+          ui.error = 'Give them a name.'
+          render()
+          break
+        }
+        if (seated(typed)) {
+          ui.error = typed + ' is already at the table.'
+          render()
+          break
+        }
+        // If the name is already in the ledger, seat the ledger's spelling —
+        // the whole point of picking from a list is not ending up with two
+        // versions of the same person.
+        var known = L.find(S.entries, typed)
+        var name = known ? known.name : typed
+        S.session.players.push({ name: name, buyIns: 1, cashOut: null })
+        ui.error = ''
+        render()
+        flash(known ? name + ' was already in the ledger, so that spelling is used' : name + ' added')
+        break
+      }
+
+      case 'drop-player': {
+        if (!confirm('Take ' + v + ' off the table? Their buy-ins for tonight go too.')) break
+        S.session.players = S.session.players.filter(function (p) {
+          return L.key(p.name) !== L.key(v)
+        })
+        render()
+        break
+      }
+
+      case 'buyin-more':
+        player(v).buyIns++
+        render()
+        break
+
+      case 'buyin-less': {
+        var seat = player(v)
+        if (seat.buyIns > 0) seat.buyIns--
+        render()
+        break
+      }
+
+      case 'session-balance': {
+        var balanced = L.balanceSession(S.session)
+        if (!balanced.ok) { flash(balanced.reason); break }
+
+        var summary = balanced.adjustments.map(function (a) {
+          return a.name + ' ' + L.signed(a.amount)
+        }).join(', ')
+        if (!confirm(
+          L.rupees(balanced.moved) + ' ' + (balanced.direction === 'down' ? 'too much' : 'missing') +
+          '. Move it ' + balanced.direction + ' across the people who are up?\n\n' + summary +
+          '\n\nBuy-ins are not touched.'
+        )) break
+
+        S.session.players = balanced.players
+        render()
+        flash('Balanced — ' + summary)
+        break
+      }
+
+      case 'session-add': {
+        var tally = L.sessionTotals(S.session)
+        if (tally.discrepancy !== 0) { flash('The night has to come to zero first'); break }
+        if (!S.session.players.length) break
+
+        var deltas = L.sessionNets(S.session).map(function (n) {
+          return { name: n.name, amount: n.net }
+        })
+        var fresh = deltas.filter(function (d) { return d.amount && !L.find(S.entries, d.name) })
+
+        if (!confirm(
+          'Add tonight to the ledger?\n\n' +
+          deltas.map(function (d) { return d.name + ' ' + L.signed(d.amount) }).join('\n') +
+          (fresh.length ? '\n\nNew to the ledger: ' + fresh.map(function (d) { return d.name }).join(', ') : '') +
+          '\n\nThe table is cleared afterwards.'
+        )) break
+
+        S.entries = L.mergeIntoLedger(S.entries, deltas)
+        S.session = L.newSession(S.session.buyIn)
+        ui.tab = 'ledger'
+        render()
+        flash('Tonight is on the ledger')
+        break
+      }
+
+      case 'session-clear': {
+        if (!confirm('Clear the table? Tonight\'s buy-ins and cash-outs are lost.')) break
+        S.session = L.newSession(S.session.buyIn)
+        render()
+        break
+      }
     }
   }
 
@@ -764,8 +1022,43 @@
   // Payer checkboxes update the running total in place. A full re-render here
   // would be simpler but would fight the browser over the checkbox itself.
   document.addEventListener('change', function (event) {
-    var box = event.target
-    if (!box.hasAttribute || !box.hasAttribute('data-pick')) return
+    var field = event.target
+    if (!field.hasAttribute) return
+
+    // Cash-outs are read on blur rather than on every keystroke, so a re-render
+    // never yanks the caret out of a half-typed number.
+    if (field.hasAttribute('data-cashout')) {
+      var seat = player(field.getAttribute('data-cashout'))
+      if (!seat) return
+      var text = field.value.trim()
+      if (text === '') seat.cashOut = null
+      else {
+        var parsed = L.parseAmount(text)
+        if (!parsed.ok) {
+          render()
+          flash(parsed.reason === 'decimal' ? 'Whole rupees only' : 'That is not a number')
+          return
+        }
+        seat.cashOut = parsed.value
+      }
+      render()
+      return
+    }
+
+    if (field.hasAttribute('data-buyin')) {
+      var amount = L.parseAmount(field.value)
+      if (!amount.ok || amount.value < 1) {
+        render()
+        flash('The buy-in has to be a whole number of rupees')
+        return
+      }
+      S.session.buyIn = amount.value
+      render()
+      return
+    }
+
+    var box = field
+    if (!box.hasAttribute('data-pick')) return
     ui.payers[L.key(box.getAttribute('data-pick'))] = box.checked
 
     var total = L.splitSides(S.entries).debtors.reduce(function (t, d) {
@@ -782,5 +1075,6 @@
   var stored = load()
   S.entries = stored.entries
   S.plan = stored.plan
+  S.session = stored.session
   render()
 })()

@@ -581,10 +581,135 @@
     return next
   }
 
+  // ── poker sessions ────────────────────────────────────────────────────────
+
+  /**
+   * A session is a night at the table. Buy-ins are the recorded, witnessed
+   * number; cash-outs are what the chips counted to at the end.
+   *
+   *     net = cash out − (buy-ins × buy-in value)
+   *
+   * Nobody has cashed out yet means net is simply what they are down.
+   */
+  function newSession(buyIn) {
+    return { buyIn: buyIn || 100, players: [] }
+  }
+
+  function sessionNets(session) {
+    return session.players.map(function (p) {
+      return {
+        name: p.name,
+        net: (p.cashOut === null || p.cashOut === undefined ? 0 : p.cashOut) -
+          p.buyIns * session.buyIn,
+      }
+    })
+  }
+
+  function sessionTotals(session) {
+    var up = 0
+    var down = 0
+    sessionNets(session).forEach(function (n) {
+      if (n.net > 0) up += n.net
+      else if (n.net < 0) down += -n.net
+    })
+    return {
+      up: up,
+      down: down,
+      discrepancy: up - down,
+      pending: session.players.filter(function (p) {
+        return p.cashOut === null || p.cashOut === undefined
+      }).length,
+    }
+  }
+
+  /**
+   * Closes the gap between the money that went in and the chips that came out
+   * by moving only the people who are up, in proportion to how much they are
+   * up. Buy-ins are never touched — they are the number everyone watched being
+   * counted, so a mismatch belongs on the cash-out side.
+   *
+   * Whole rupees throughout. The proportional shares rarely divide evenly, so
+   * the leftover single rupees go to the largest fractions first.
+   *
+   * When there is too much money on the table the winners come down; when
+   * there is too little they go up. Either way the rule is the same one, and
+   * either way it cannot push a winner below zero, because the excess can
+   * never be larger than what the winners are up between them.
+   */
+  function balanceSession(session) {
+    var nets = sessionNets(session)
+    var discrepancy = nets.reduce(function (t, n) { return t + n.net }, 0)
+    if (discrepancy === 0) return { ok: false, reason: 'already balanced' }
+
+    var winners = nets.filter(function (n) { return n.net > 0 })
+    var totalUp = winners.reduce(function (t, n) { return t + n.net }, 0)
+    if (totalUp === 0) {
+      return { ok: false, reason: 'nobody is up, so there is nothing to move' }
+    }
+
+    var move = Math.abs(discrepancy)
+    var sign = discrepancy > 0 ? -1 : 1
+
+    var exact = winners.map(function (n) { return (n.net * move) / totalUp })
+    var whole = exact.map(function (e) { return Math.floor(e) })
+    var spare = move - whole.reduce(function (t, w) { return t + w }, 0)
+
+    exact
+      .map(function (e, i) { return { i: i, frac: e - Math.floor(e) } })
+      .sort(function (a, b) { return b.frac - a.frac || a.i - b.i })
+      .slice(0, spare)
+      .forEach(function (r) { whole[r.i]++ })
+
+    var delta = {}
+    winners.forEach(function (n, i) { delta[key(n.name)] = sign * whole[i] })
+
+    return {
+      ok: true,
+      moved: move,
+      direction: sign < 0 ? 'down' : 'up',
+      players: session.players.map(function (p) {
+        var d = delta[key(p.name)] || 0
+        if (!d) return { name: p.name, buyIns: p.buyIns, cashOut: p.cashOut }
+        return {
+          name: p.name,
+          buyIns: p.buyIns,
+          cashOut: (p.cashOut === null || p.cashOut === undefined ? 0 : p.cashOut) + d,
+        }
+      }),
+      adjustments: winners.map(function (n, i) {
+        return { name: n.name, amount: sign * whole[i] }
+      }).filter(function (a) { return a.amount !== 0 }),
+    }
+  }
+
+  /**
+   * Folds a finished session into the ledger. Winning at poker means people
+   * owe you, so a positive net raises that person's balance. Anyone new to the
+   * ledger is appended.
+   *
+   * Only ever called on a session whose nets sum to zero, which is what keeps
+   * the ledger's own discrepancy where it was.
+   */
+  function mergeIntoLedger(entries, deltas) {
+    var next = entries.map(function (e) { return { name: e.name, amount: e.amount } })
+    deltas.forEach(function (d) {
+      if (!d.amount) return
+      var existing = find(next, d.name)
+      if (existing) existing.amount += d.amount
+      else next.push({ name: d.name, amount: d.amount })
+    })
+    return next
+  }
+
   // No opening balances live in this file, deliberately. The app starts empty
   // and the ledger arrives by import, so nobody's numbers are in the repo.
 
   return {
+    newSession: newSession,
+    sessionNets: sessionNets,
+    sessionTotals: sessionTotals,
+    balanceSession: balanceSession,
+    mergeIntoLedger: mergeIntoLedger,
     key: key,
     rupees: rupees,
     signed: signed,

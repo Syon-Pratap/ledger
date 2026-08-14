@@ -405,6 +405,112 @@
       eq('and in the proven minimum', realSolved.lines.length, brute(real))
     })
 
+    // ── poker sessions ──────────────────────────────────────────────────────
+
+    describe('poker sessions', function () {
+      function table(rows, buyIn) {
+        var s = L.newSession(buyIn)
+        s.players = rows.map(function (r) {
+          return { name: r[0], buyIns: r[1], cashOut: r.length > 2 ? r[2] : null }
+        })
+        return s
+      }
+
+      eq('buy-in defaults to 100', L.newSession().buyIn, 100)
+      eq('and can be set', L.newSession(500).buyIn, 500)
+
+      var fresh = table([['Ana', 1]])
+      eq('one buy-in is 100 down', L.sessionNets(fresh)[0].net, -100)
+
+      eq('two buy-ins is 200 down', L.sessionNets(table([['Ana', 2]]))[0].net, -200)
+      eq('handing one back is 100 down again', L.sessionNets(table([['Ana', 1]]))[0].net, -100)
+      eq('a bigger buy-in scales', L.sessionNets(table([['Ana', 2]], 500))[0].net, -1000)
+      eq('cashing out above your buy-ins is a win', L.sessionNets(table([['Ana', 2, 250]]))[0].net, 50)
+      eq('cashing out nothing is the full loss', L.sessionNets(table([['Ana', 2, 0]]))[0].net, -200)
+
+      var night = table([['Ana', 1, 200], ['Ben', 1, 150], ['Cal', 1, 0]])
+      var t = L.sessionTotals(night)
+      eq('total up', t.up, 150)
+      eq('total down', t.down, 100)
+      eq('discrepancy', t.discrepancy, 50)
+      eq('nobody pending', t.pending, 0)
+      eq('pending is counted', L.sessionTotals(table([['Ana', 1], ['Ben', 1, 0]])).pending, 1)
+
+      // 50 too much on the table, taken off the two winners in proportion:
+      // Ana is up 100 of the 150, Ben 50. 33.3 and 16.7 — the spare rupee goes
+      // to Ben, who has the larger fraction.
+      var fixed = L.balanceSession(night)
+      eq('balance accepted', fixed.ok, true)
+      eq('it came off the winners', fixed.direction, 'down')
+      eq('50 moved', fixed.moved, 50)
+      eq('Ana loses 33', fixed.adjustments[0].amount, -33)
+      eq('Ben loses 17', fixed.adjustments[1].amount, -17)
+
+      var after = { buyIn: 100, players: fixed.players }
+      eq('the session now balances', L.sessionTotals(after).discrepancy, 0)
+      eq('and everything is whole rupees', L.sessionNets(after).every(function (n) {
+        return n.net === Math.floor(n.net)
+      }), true)
+      eq('buy-ins were not touched', after.players.map(function (p) { return p.buyIns }).join(), '1,1,1')
+      eq('the loser was not touched', L.sessionNets(after)[2].net, -100)
+
+      // Too little on the table instead: the winners come up.
+      var short = L.balanceSession(table([['Ana', 1, 150], ['Ben', 1, 0]]))
+      eq('shortfall accepted', short.ok, true)
+      eq('it went onto the winners', short.direction, 'up')
+      eq('Ana gains 50', short.adjustments[0].amount, 50)
+      eq(
+        'and that session balances too',
+        L.sessionTotals({ buyIn: 100, players: short.players }).discrepancy,
+        0
+      )
+
+      eq('a balanced session refuses', L.balanceSession(table([['Ana', 1, 200], ['Ben', 1, 0]])).ok, false)
+      var noWinners = L.balanceSession(table([['Ana', 1, 0], ['Ben', 1, 50]]))
+      eq('nobody up refuses', noWinners.ok, false)
+      eq('and says why', noWinners.reason, 'nobody is up, so there is nothing to move')
+
+      // The excess can never exceed what the winners hold, so nobody is pushed
+      // below zero however lopsided the night was.
+      var lopsided = L.balanceSession(table([['Ana', 1, 300], ['Ben', 1, 50]]))
+      eq('a lopsided night still balances', L.sessionTotals({ buyIn: 100, players: lopsided.players }).discrepancy, 0)
+      eq('and the winner stays above zero', L.sessionNets({ buyIn: 100, players: lopsided.players })[0].net, 50)
+
+      // An awkward split: 100 across three winners is 33.33 each.
+      var thirds = L.balanceSession(
+        table([['Ana', 1, 200], ['Ben', 1, 200], ['Cal', 1, 200], ['Dev', 1, 0], ['Eve', 1, 0]])
+      )
+      eq('thirds still add up exactly', L.sessionTotals({ buyIn: 100, players: thirds.players }).discrepancy, 0)
+      eq(
+        'the odd rupee lands on one person, not everyone',
+        thirds.adjustments.map(function (a) { return a.amount }).join(),
+        '-34,-33,-33'
+      )
+
+      // ── folding a session into the ledger ─────────────────────────────────
+
+      var book = [{ name: 'Ana', amount: 500 }, { name: 'Ben', amount: -500 }]
+      var merged = L.mergeIntoLedger(book, [
+        { name: 'Ana', amount: 100 },
+        { name: 'Ben', amount: -60 },
+        { name: 'Zed', amount: -40 },
+      ])
+      eq('an existing person is added to', L.find(merged, 'Ana').amount, 600)
+      eq('a losing existing person goes down', L.find(merged, 'Ben').amount, -560)
+      eq('a new person is appended', L.find(merged, 'Zed').amount, -40)
+      eq('the ledger keeps its discrepancy', L.totals(merged).discrepancy, 0)
+      eq('the original is untouched', L.find(book, 'Ana').amount, 500)
+      eq('a zero net adds nobody', L.mergeIntoLedger(book, [{ name: 'Zed', amount: 0 }]).length, 2)
+
+      // The whole round trip: a balanced night lands in the ledger intact.
+      var end = { buyIn: 100, players: fixed.players }
+      var landed = L.mergeIntoLedger(
+        [{ name: 'Ana', amount: 0 }, { name: 'Ben', amount: 0 }, { name: 'Cal', amount: 0 }],
+        L.sessionNets(end).map(function (n) { return { name: n.name, amount: n.net } })
+      )
+      eq('the night lands in the ledger', L.formatLedger(landed), 'Ana 67\nBen 33\nCal -100\nDiscrepancy = 0')
+    })
+
     var failed = results.filter(function (r) { return !r.pass })
     return { results: results, passed: results.length - failed.length, failed: failed.length }
   }

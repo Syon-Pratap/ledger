@@ -17,7 +17,7 @@ Every path is relative, so it works from `username.github.io/ledger/` with no
 configuration.
 
 **Checking the maths:** open `tests.html` in a browser, or run `node tests.js`
-in a terminal. Same 108 assertions either way.
+in a terminal. Same 148 assertions either way.
 
 ## The sign convention
 
@@ -31,13 +31,14 @@ it isn't, somebody's number is wrong.
 
 ## The ledger is read only
 
-Nothing on the page edits a balance directly. Exactly three things move a
-number, and all three are symmetrical — one person's gain is another's loss, so
+Nothing on the page edits a balance directly. Exactly four things move a
+number, and all four are symmetrical — one person's gain is another's loss, so
 the discrepancy can never drift on its own:
 
 1. **Import** — replaces the whole ledger with a pasted list
 2. **Record a payment** — sender, receiver, amount
 3. **Settling a plan line** — a payment with the fields already filled in
+4. **Adding a poker night** — which is only allowed once that night sums to zero
 
 ## Import / export
 
@@ -107,6 +108,41 @@ and the screen says "close to the fewest possible" instead.
 random ledgers, because "the fewest possible" is the one claim on screen a
 reader cannot check by eye.
 
+## Poker tab
+
+A night at the table. The buy-in defaults to ₹100 and can be changed until the
+first player sits down, after which it locks — a buy-in that moved halfway
+through the night would make every earlier number a lie.
+
+Players are picked **from the ledger**, which is the point: a list to choose
+from is what stops the same person being entered twice under two spellings.
+Someone genuinely new gets their own section, and joins the ledger when the
+night does. Typing a name that already exists quietly seats the ledger's
+spelling instead of making a second person.
+
+Everyone starts one buy-in down. **+** and **−** add and return buy-ins, each
+one worth the buy-in value. **Cash out** is what their chips counted to;
+leaving it blank means they lost the lot.
+
+```
+net = cash out − (buy-ins × buy-in)
+```
+
+Below the table: what the winners are up, what the losers are down, and the
+**discrepancy** between them.
+
+- **Balance** closes that gap by moving only the people who are up, in
+  proportion to how much they are up. Whole rupees, with the odd leftover
+  rupee going to the largest fraction rather than being spread as paise.
+  Buy-ins are never touched — they are the number everyone watched being
+  counted, so a mismatch belongs on the cash-out side. Too many chips and the
+  winners come down; too few and they go up. It cannot push a winner below
+  zero, because the excess can never exceed what the winners hold between them.
+- **Add to ledger** folds the night in — winners' balances rise, losers' fall,
+  anyone new is appended. It is only enabled at a discrepancy of zero, which is
+  what stops a miscounted night from quietly corrupting the ledger. The table
+  is cleared afterwards.
+
 ## Data
 
 The browser remembers where you left off, in `localStorage`. That is the only
@@ -117,14 +153,15 @@ the numbers as text whenever you want them.
 
 | File | What it is |
 | --- | --- |
-| `ledger.js` | All the money logic — parsing, totals, allocation, the solver. No DOM. |
+| `ledger.js` | All the money logic — parsing, totals, the solver, sessions. No DOM. |
 | `app.js` | State, rendering, persistence. |
 | `index.html` | The shell. |
 | `styles.css` | Mobile first; the desktop rules are one media query at the bottom. |
-| `tests.js` | 108 assertions. Runs in node or the browser. |
+| `tests.js` | 148 assertions. Runs in node or the browser. |
 | `tests.html` | The same assertions, rendered. |
 
 ## Adding a tab later
 
-`app.js` renders one tab today. A second one is a `<button>` in the `.tabs` nav
-and a branch in `render()` — the ledger tab itself is just `renderLedger()`.
+`app.js` renders two tabs. A third is a `<button>` in the `.tabs` nav and a
+branch in `render()` — each tab is one render function, `renderLedger()` and
+`renderPoker()`.

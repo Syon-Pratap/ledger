@@ -384,6 +384,84 @@ ul.lines li.settled .who {
   flex: 1;
 }
 
+/* ── the poker table ────────────────────────────────────────────────────── */
+
+ul.players {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ul.players li {
+  padding: 11px 14px 13px;
+  border-top: 1px solid var(--line);
+}
+
+.prow-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 8px;
+}
+
+.prow-top .who {
+  font-weight: 560;
+}
+
+.prow-top .amt {
+  font-size: 17px;
+}
+
+.prow-bot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stepper button {
+  width: 30px;
+  padding: 5px 0;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.chips {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 56px;
+  text-align: center;
+}
+
+.cashout {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cashout > span {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.cashout input {
+  min-width: 0;
+  padding: 6px 9px;
+  font-size: 15px;
+  text-align: right;
+}
+
 /* ── modal sheet ────────────────────────────────────────────────────────── */
 
 .scrim {
