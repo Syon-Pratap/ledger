@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Ledger tests</title>
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+      main { max-width: 720px; }
+      .score { font-size: 22px; font-weight: 700; padding: 12px 14px; }
+      .score.good { color: var(--up); }
+      .score.bad { color: var(--down); }
+      .grp { font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+             color: var(--muted); padding: 14px 14px 4px; }
+      .t { display: flex; gap: 10px; padding: 5px 14px; font-size: 14px; }
+      .t .mark { width: 42px; font-weight: 700; }
+      .t.pass .mark { color: var(--up); }
+      .t.fail { color: var(--down); }
+      .t .why { color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <header class="top"><h1>Ledger tests</h1></header>
+    <main><section class="panel" id="out"></section></main>
+
+    <script src="ledger.js"></script>
+    <script src="tests.js"></script>
+    <script>
+      var report = TESTS.run()
+      var h = '<div class="score ' + (report.failed ? 'bad' : 'good') + '">' +
+        report.passed + ' passed, ' + report.failed + ' failed</div>'
+      var group = null
+      report.results.forEach(function (r) {
+        if (r.group !== group) { group = r.group; h += '<div class="grp">' + group + '</div>' }
+        h += '<div class="t ' + (r.pass ? 'pass' : 'fail') + '">' +
+          '<span class="mark">' + (r.pass ? 'ok' : 'FAIL') + '</span>' +
+          '<span>' + r.name + (r.detail ? ' <span class="why">— ' + r.detail + '</span>' : '') +
+          '</span></div>'
+      })
+      document.getElementById('out').innerHTML = h
+      document.title = (report.failed ? '✗ ' : '✓ ') + report.passed + '/' + report.results.length
+    </script>
+  </body>
+</html>

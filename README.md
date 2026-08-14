@@ -1,0 +1,130 @@
+# Ledger
+
+A ledger for money between friends. One page, no build step, no dependencies,
+no server — six files that a browser opens directly.
+
+## First run
+
+It starts empty, on purpose. No balances are baked into this repo — paste your
+list into **Import** once and it lives in your browser from then on, not here.
+
+## Running it
+
+**Locally:** double-click `index.html`.
+
+**On GitHub Pages:** Settings → Pages → Deploy from branch → `main` / root.
+Every path is relative, so it works from `username.github.io/ledger/` with no
+configuration.
+
+**Checking the maths:** open `tests.html` in a browser, or run `node tests.js`
+in a terminal. Same 108 assertions either way.
+
+## The sign convention
+
+```
+amount > 0   they are owed money   (money to be paid to them)
+amount < 0   they owe money
+```
+
+Every balance added together is the **discrepancy**, and it should be zero. If
+it isn't, somebody's number is wrong.
+
+## The ledger is read only
+
+Nothing on the page edits a balance directly. Exactly three things move a
+number, and all three are symmetrical — one person's gain is another's loss, so
+the discrepancy can never drift on its own:
+
+1. **Import** — replaces the whole ledger with a pasted list
+2. **Record a payment** — sender, receiver, amount
+3. **Settling a plan line** — a payment with the fields already filled in
+
+## Import / export
+
+One person per line, then the checksum:
+
+```
+Ana 1092
+Ben 1021
+Nia -1515
+Discrepancy = 0
+```
+
+Export writes exactly that, to the clipboard or a `.txt`. Import reads it back
+and shows how many people it found and what they add up to **before** anything
+is committed. Bad lines are listed and skipped rather than failing silently.
+
+The `Discrepancy` line is a checksum, not a person. If it disagrees with what
+the names add up to, the import says so — and the names win.
+
+It also tolerates `₹`, thousands commas, colons, tabs, `#` comments and
+multi-word names, and adds up anyone listed twice.
+
+**Import replaces the whole ledger** and deletes the saved plan. A half-merged
+import would be worse than a clean slate.
+
+## Suggest payment plan
+
+1. **Who is paying** — only people who currently owe money can be picked.
+2. **Who is paid first** — optional. Anyone named here is paid in full, in the
+   order given, until the money runs out. Everything left over is spread
+   automatically.
+3. **The plan** — the transfers, plus the ledger as it will stand once they're
+   all paid.
+
+Saved plans sit at the bottom of the ledger. Lines are ticked off one at a time
+with **Mark paid**, or all at once with **Clear**; **Delete** throws the plan
+away and leaves the ledger alone. Recording a payment by hand that matches a
+line ticks that line off too. If the ledger moves for any other reason the plan
+is marked stale, because its amounts are no longer trustworthy.
+
+Only one plan is kept at a time.
+
+### The fewest transactions
+
+The plan always uses the smallest number of transfers that will do the job.
+
+Once the priority order fixes *how much* each person receives, the smallest
+number of transfers is
+
+```
+people − (largest number of disjoint groups that each add up to zero)
+```
+
+because a group of *m* people with no zero-sum group inside it needs exactly
+*m − 1* transfers and never fewer. `minimalTransfers` maximises that group
+count with a DP over subsets, then settles inside each group.
+
+Two smaller decisions feed it. When the money doesn't stretch to everyone, the
+*fewest* people absorb the remainder rather than it being spread thinly — and
+among equally small sets, one that fits exactly is preferred so nobody is left
+part-paid. Both keep the transfer count down.
+
+Above 18 people in a single plan the exact search is skipped for a greedy pass,
+and the screen says "close to the fewest possible" instead.
+
+`tests.js` checks the solver against an independent brute-force search on 400
+random ledgers, because "the fewest possible" is the one claim on screen a
+reader cannot check by eye.
+
+## Data
+
+The browser remembers where you left off, in `localStorage`. That is the only
+storage — it is a totalling tool, not a system of record. **Export** hands you
+the numbers as text whenever you want them.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `ledger.js` | All the money logic — parsing, totals, allocation, the solver. No DOM. |
+| `app.js` | State, rendering, persistence. |
+| `index.html` | The shell. |
+| `styles.css` | Mobile first; the desktop rules are one media query at the bottom. |
+| `tests.js` | 108 assertions. Runs in node or the browser. |
+| `tests.html` | The same assertions, rendered. |
+
+## Adding a tab later
+
+`app.js` renders one tab today. A second one is a `<button>` in the `.tabs` nav
+and a branch in `render()` — the ledger tab itself is just `renderLedger()`.
