@@ -17,7 +17,7 @@ Every path is relative, so it works from `username.github.io/ledger/` with no
 configuration.
 
 **Checking the maths:** open `tests.html` in a browser, or run `node tests.js`
-in a terminal. Same 151 assertions either way.
+in a terminal. Same 155 assertions either way.
 
 ## The sign convention
 
@@ -123,10 +123,18 @@ spelling instead of making a second person.
 Everyone starts one buy-in down. **+** and **−** add and return buy-ins, each
 one worth the buy-in value — that is what runs the tally while the game is on.
 
+**−** keeps going past zero. A negative buy-in is chips handed back rather than
+taken, for when there are none left to give one out with, and it is how someone
+goes up on the counter alone: −1 buy-in is that person up ₹100.
+
 **Cash out** is the result itself, not a chip count. `-80` means 80 down, full
 stop, whatever was bought in along the way; it *replaces* the buy-in tally
 rather than being counted against it. It is the number people say out loud at
 the end of a night, so it is the number they type.
+
+**±** flips it between up and down. A phone's number pad has no minus key, so
+the sign gets a button of its own rather than depending on the keyboard having
+one — type the amount, then press ± if it was a loss.
 
 ```
 no cash-out yet    net = −(buy-ins × buy-in)
@@ -163,7 +171,7 @@ the numbers as text whenever you want them.
 | `app.js` | State, rendering, persistence. |
 | `index.html` | The shell. |
 | `styles.css` | Mobile first; the desktop rules are one media query at the bottom. |
-| `tests.js` | 151 assertions. Runs in node or the browser. |
+| `tests.js` | 155 assertions. Runs in node or the browser. |
 | `tests.html` | The same assertions, rendered. |
 
 ## Adding a tab later

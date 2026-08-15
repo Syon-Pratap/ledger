@@ -426,6 +426,13 @@
       eq('handing one back is 100 down again', L.sessionNets(table([['Ana', 1]]))[0].net, -100)
       eq('a bigger buy-in scales', L.sessionNets(table([['Ana', 2]], 500))[0].net, -1000)
 
+      // Handing chips back rather than taking them is a negative buy-in, and
+      // it is how someone goes up on the counter alone.
+      eq('buy-ins go past zero', L.sessionNets(table([['Ana', -1]]))[0].net, 100)
+      eq('and keep scaling', L.sessionNets(table([['Ana', -3]]))[0].net, 300)
+      eq('zero buy-ins is level', L.sessionNets(table([['Ana', 0]]))[0].net, 0)
+      eq('a negative counter still totals up', L.sessionTotals(table([['Ana', -1], ['Ben', 1]])).discrepancy, 0)
+
       // The cash-out is the result itself. It replaces the buy-in tally rather
       // than being counted against it: -80 means 80 down, however many buy-ins
       // went in along the way.

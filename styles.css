@@ -462,6 +462,16 @@ ul.players li {
   text-align: right;
 }
 
+/* The sign gets a key of its own — a phone's number pad doesn't have one. */
+.sign {
+  padding: 5px 0;
+  width: 30px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  flex: none;
+}
+
 /* ── modal sheet ────────────────────────────────────────────────────────── */
 
 .scrim {

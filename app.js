@@ -277,16 +277,24 @@
       h += '</div>'
 
       h += '<div class="prow-bot">'
+      // − keeps going past zero into negative buy-ins, for when someone hands
+      // chips back instead of taking them: −1 buy-in is that person up 100.
       h += '<div class="stepper">'
-      h += '<button class="tiny" data-a="buyin-less" data-v="' + esc(p.name) + '"' + (p.buyIns ? '' : ' disabled') + '>−</button>'
-      h += '<span class="chips">' + p.buyIns + ' × ' + L.rupees(s.buyIn) + '</span>'
+      h += '<button class="tiny" data-a="buyin-less" data-v="' + esc(p.name) + '">−</button>'
+      h += '<span class="chips">' + (p.buyIns < 0 ? '−' + Math.abs(p.buyIns) : p.buyIns) +
+        ' × ' + L.rupees(s.buyIn) + '</span>'
       h += '<button class="tiny" data-a="buyin-more" data-v="' + esc(p.name) + '">+</button>'
       h += '</div>'
+      // A phone's numeric keypad has no minus key, so the sign gets its own
+      // button rather than depending on the keyboard having one. inputmode is
+      // text so that the full keyboard, which does, is still reachable.
+      //
       // The placeholder is what they are down on buy-ins alone, which is the
       // number the field replaces the moment anything is typed into it.
       h += '<label class="cashout"><span>cash out</span>'
-      h += '<input type="number" inputmode="numeric" step="1" data-cashout="' + esc(p.name) + '" ' +
-        'placeholder="' + (-p.buyIns * s.buyIn) + '" value="' +
+      h += '<button class="tiny sign" data-a="cash-flip" data-v="' + i + '" title="up or down">±</button>'
+      h += '<input id="cash-' + i + '" type="number" inputmode="text" step="1" ' +
+        'data-cashout="' + esc(p.name) + '" placeholder="' + (-p.buyIns * s.buyIn) + '" value="' +
         (p.cashOut === null || p.cashOut === undefined ? '' : p.cashOut) + '" /></label>'
       h += '<button class="tiny ghost" data-a="drop-player" data-v="' + esc(p.name) + '" title="remove">×</button>'
       h += '</div>'
@@ -295,7 +303,9 @@
     h += '</ul>'
     h += '<p class="note">Cash out is the result itself, not a chip count — ' +
       '<b>−80</b> means 80 down, whatever was bought in along the way. ' +
-      'Leave it blank and the buy-ins stand.</p>'
+      '<b>±</b> flips it between up and down. Leave it blank and the buy-ins stand.</p>'
+    h += '<p class="note"><b>−</b> past zero is chips handed back rather than taken, ' +
+      'which is how someone goes up on the counter alone.</p>'
     h += '<div class="plan-actions"><button data-a="add-player">Add a player</button>'
     h += '<button class="danger" data-a="session-clear">Clear table</button></div>'
     h += '</section>'
@@ -955,12 +965,29 @@
         render()
         break
 
-      case 'buyin-less': {
-        var seat = player(v)
-        if (seat.buyIns > 0) seat.buyIns--
+      case 'cash-flip': {
+        // Reads the box rather than the stored value, so it works on a number
+        // that has been typed but not yet committed by a blur.
+        var box = document.getElementById('cash-' + v)
+        var typed = box ? box.value.trim() : ''
+        if (typed === '') { flash('Type an amount, then ± for up or down'); break }
+
+        var amount = L.parseAmount(typed)
+        if (!amount.ok) {
+          flash(amount.reason === 'decimal' ? 'Whole rupees only' : 'That is not a number')
+          break
+        }
+        S.session.players[parseInt(v, 10)].cashOut = -amount.value
         render()
         break
       }
+
+      case 'buyin-less':
+        // No floor. Past zero means chips went back rather than out, which is
+        // how somebody ends up ahead on the buy-in counter alone.
+        player(v).buyIns--
+        render()
+        break
 
       case 'session-balance': {
         var balanced = L.balanceSession(S.session)
