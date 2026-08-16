@@ -255,7 +255,10 @@
         'buy-in down, and the buy-in locks once somebody is seated.</p>'
       h += '<label class="field"><span>Buy-in</span>'
       h += '<input type="number" data-buyin="1" inputmode="numeric" step="1" min="1" value="' + s.buyIn + '" /></label>'
-      h += '<div class="row"><button class="primary" data-a="add-player">Add a player</button></div>'
+      h += '<div class="row"><button class="primary" data-a="add-player">Add a player</button>'
+      h += '<button data-a="import">Import a table</button></div>'
+      h += '<p class="note">Someone else already running the night? Get them to export ' +
+        'the table and paste it in here.</p>'
       h += '</section>'
       return h
     }
@@ -353,7 +356,9 @@
           : ui.modal === 'payment' ? modalPayment()
             : ui.modal === 'plan' ? modalPlan()
               : ui.modal === 'player' ? modalPlayer()
-                : ''
+                : ui.modal === 'session-export' ? modalSessionExport()
+                  : ui.modal === 'session-import' ? modalSessionImport()
+                    : ''
     return '<div class="scrim" data-a="close"></div><div class="sheet" role="dialog">' + body + '</div>'
   }
 
@@ -381,7 +386,10 @@
     h += '<textarea id="import-text" rows="12" spellcheck="false" placeholder="Ana 1092&#10;Ben 1021&#10;Nia -1515&#10;Discrepancy = 0">' + esc(ui.importText) + '</textarea>'
 
     var p = ui.importPreview
-    if (p) {
+    if (p && p.looksLikeSession) {
+      h += '<p class="bad">That is a poker table, not a ledger. Paste it into the ' +
+        'Poker tab instead — the names there would come in mangled.</p>'
+    } else if (p) {
       h += '<div class="preview">'
       h += '<p><b>' + p.entries.length + '</b> ' + (p.entries.length === 1 ? 'person' : 'people') +
         ' read · discrepancy <b>' + L.signed(p.total) + '</b></p>'
@@ -408,7 +416,74 @@
     h += '<div class="row">'
     h += '<button data-a="import-check">Check</button>'
     h += '<button class="primary" data-a="import-commit"' +
-      (p && p.entries.length ? '' : ' disabled') + '>Replace ledger</button>'
+      (p && p.entries.length && !p.looksLikeSession ? '' : ' disabled') + '>Replace ledger</button>'
+    h += '</div>'
+    return h
+  }
+
+  /**
+   * The two session modals mirror the ledger's, because whoever picks the
+   * phone up mid-game shouldn't have to learn a second set of habits.
+   */
+  function modalSessionExport() {
+    var text = L.formatSession(S.session)
+    var h = modalHead(
+      'Export the table',
+      'The whole night as text. Send it on and somebody else can carry the game.'
+    )
+    h += '<textarea id="export-text" readonly rows="14" spellcheck="false">' + esc(text) + '</textarea>'
+    h += '<div class="row">'
+    h += '<button class="primary" data-a="copy">Copy</button>'
+    h += '<button data-a="download">Download .txt</button>'
+    h += '</div>'
+    return h
+  }
+
+  function modalSessionImport() {
+    var h = modalHead(
+      'Import a table',
+      'Buy-in, then a line per player: name, buy-ins, cash-out. This replaces the table you have.'
+    )
+    h += '<textarea id="import-text" rows="12" spellcheck="false" ' +
+      'placeholder="Buy-in = 100&#10;Ana 3 -80&#10;Ben 1 200&#10;Cal 1 -&#10;Discrepancy = 120">' +
+      esc(ui.importText) + '</textarea>'
+
+    var p = ui.importPreview
+    if (p && !p.ok) {
+      h += '<p class="bad">' + esc(p.reason) + '</p>'
+    } else if (p) {
+      var count = p.session.players.length
+      h += '<div class="preview">'
+      h += '<p><b>' + count + '</b> ' + (count === 1 ? 'player' : 'players') +
+        ' read · buy-in <b>' + L.rupees(p.session.buyIn) + '</b>' +
+        ' · discrepancy <b>' + L.signed(p.totals.discrepancy) + '</b></p>'
+
+      if (p.stated !== null && !p.statedOk) {
+        h += '<p class="bad">The text says the discrepancy is ' + L.signed(p.stated) +
+          ', but the players add up to ' + L.signed(p.totals.discrepancy) + '. The players win.</p>'
+      }
+      if (p.errors.length) {
+        h += '<p class="bad">' + p.errors.length + ' line' + (p.errors.length === 1 ? '' : 's') +
+          ' skipped:</p><ul class="errors">'
+        p.errors.slice(0, 6).forEach(function (e) {
+          h += '<li>line ' + e.line + ': ' + esc(e.text.slice(0, 40)) + ' — ' + e.reason + '</li>'
+        })
+        if (p.errors.length > 6) h += '<li>…and ' + (p.errors.length - 6) + ' more</li>'
+        h += '</ul>'
+      }
+      if (S.session.players.length) {
+        h += '<p class="bad">The ' + S.session.players.length +
+          ' at your table now will be replaced.</p>'
+      }
+      h += '</div>'
+    }
+
+    if (ui.error) h += '<p class="bad">' + esc(ui.error) + '</p>'
+
+    h += '<div class="row">'
+    h += '<button data-a="session-import-check">Check</button>'
+    h += '<button class="primary" data-a="session-import-commit"' +
+      (p && p.ok && p.session.players.length ? '' : ' disabled') + '>Replace table</button>'
     h += '</div>'
     return h
   }
@@ -619,12 +694,12 @@
     }
   }
 
-  function download(text) {
+  function download(text, filename) {
     var blob = new Blob([text], { type: 'text/plain' })
     var url = URL.createObjectURL(blob)
     var a = document.createElement('a')
     a.href = url
-    a.download = 'ledger.txt'
+    a.download = filename || 'ledger.txt'
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
@@ -667,26 +742,53 @@
         close()
         break
 
+      // Export and Import act on whatever tab you are looking at, so the poker
+      // table travels the same way the ledger does.
       case 'export':
-        ui.modal = 'export'
+        ui.modal = ui.tab === 'poker' ? 'session-export' : 'export'
         render()
         break
 
       case 'copy':
-        copyText(L.formatLedger(S.entries))
+        copyText(ui.modal === 'session-export' ? L.formatSession(S.session) : L.formatLedger(S.entries))
         break
 
       case 'download':
-        download(L.formatLedger(S.entries))
+        if (ui.modal === 'session-export') download(L.formatSession(S.session), 'poker-table.txt')
+        else download(L.formatLedger(S.entries), 'ledger.txt')
         break
 
       case 'import':
-        ui.modal = 'import'
+        ui.modal = ui.tab === 'poker' ? 'session-import' : 'import'
         ui.importText = ''
         ui.importPreview = null
         ui.error = ''
         render()
         break
+
+      case 'session-import-check': {
+        ui.importText = document.getElementById('import-text').value
+        var read = L.parseSession(ui.importText)
+        ui.importPreview = read
+        ui.error = !read.ok || read.session.players.length ? '' : 'No players in there.'
+        render()
+        break
+      }
+
+      case 'session-import-commit': {
+        var table = ui.importPreview
+        if (!table || !table.ok || !table.session.players.length) break
+        if (!confirm(
+          'Replace the table with these ' + table.session.players.length + ' players?' +
+          (S.session.players.length
+            ? '\n\nThe ' + S.session.players.length + ' at your table now will go.'
+            : '')
+        )) break
+        S.session = table.session
+        close()
+        flash('Table replaced')
+        break
+      }
 
       case 'import-check': {
         ui.importText = document.getElementById('import-text').value
@@ -699,7 +801,7 @@
 
       case 'import-commit': {
         var preview = ui.importPreview
-        if (!preview || !preview.entries.length) break
+        if (!preview || !preview.entries.length || preview.looksLikeSession) break
         if (!confirm(
           'Replace the whole ledger with these ' + preview.entries.length + ' people?' +
           (S.plan ? '\n\nThe saved payment plan will be deleted.' : '')

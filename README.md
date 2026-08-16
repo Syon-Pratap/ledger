@@ -17,7 +17,7 @@ Every path is relative, so it works from `username.github.io/ledger/` with no
 configuration.
 
 **Checking the maths:** open `tests.html` in a browser, or run `node tests.js`
-in a terminal. Same 155 assertions either way.
+in a terminal. Same 192 assertions either way.
 
 ## The sign convention
 
@@ -157,6 +157,32 @@ Below the table: what the winners are up, what the losers are down, and the
   what stops a miscounted night from quietly corrupting the ledger. The table
   is cleared afterwards.
 
+### Handing the table over
+
+**Export** and **Import** in the header act on whichever tab you are looking
+at, so the table travels the same way the ledger does. Whoever is keeping score
+exports it, sends the text on, and the next person imports it and carries the
+night — which matters, because a session lives in one browser and that browser
+can leave early.
+
+```
+Buy-in = 100
+Ana 3 -80
+Ben -1 -
+Cal 1 -
+Discrepancy = -80
+```
+
+Three fields per player: name, buy-ins, cash-out. `-` means they haven't
+settled yet. Export always writes all three, which is what keeps a multi-word
+name — or one ending in a number — unambiguous: the name is everything except
+the last two fields.
+
+The two formats are not interchangeable and neither will accept the other. A
+session pasted into the ledger would arrive as a person called "Buy-in =" and a
+set of names with buy-in counts stuck on the end, so that import is refused
+outright rather than half-understood.
+
 ## Data
 
 The browser remembers where you left off, in `localStorage`. That is the only
@@ -171,7 +197,7 @@ the numbers as text whenever you want them.
 | `app.js` | State, rendering, persistence. |
 | `index.html` | The shell. |
 | `styles.css` | Mobile first; the desktop rules are one media query at the bottom. |
-| `tests.js` | 155 assertions. Runs in node or the browser. |
+| `tests.js` | 192 assertions. Runs in node or the browser. |
 | `tests.html` | The same assertions, rendered. |
 
 ## Adding a tab later

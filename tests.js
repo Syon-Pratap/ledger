@@ -501,6 +501,73 @@
         '-34,-33,-33'
       )
 
+      // ── handing the table to somebody else ────────────────────────────────
+
+      var live = table([['Ana', 3, -80], ['Ben', 1, 200], ['Cal', 1]])
+      var text = L.formatSession(live)
+
+      eq('the buy-in leads', text.split('\n')[0], 'Buy-in = 100')
+      eq('name, buy-ins, cash-out', text.split('\n')[1], 'Ana 3 -80')
+      eq('an unsettled player is a dash', text.split('\n')[3], 'Cal 1 -')
+      eq('the discrepancy closes', text.split('\n')[4], 'Discrepancy = 20')
+
+      var back = L.parseSession(text)
+      eq('it reads back', back.ok, true)
+      eq('with no errors', back.errors.length, 0)
+      eq('the buy-in survives', back.session.buyIn, 100)
+      eq('everyone survives', back.session.players.length, 3)
+      eq('buy-ins survive', back.session.players[0].buyIns, 3)
+      eq('a cash-out survives', back.session.players[0].cashOut, -80)
+      eq('a blank stays blank', back.session.players[2].cashOut, null)
+      eq('and the checksum agrees', back.statedOk, true)
+      eq('round trip is byte-identical', L.formatSession(back.session), text)
+
+      var custom = L.parseSession(L.formatSession(table([['Ana', 2, 50]], 500)))
+      eq('a different buy-in survives', custom.session.buyIn, 500)
+
+      // Negative buy-ins are a real state, so they have to survive the trip.
+      var handedBack = L.parseSession(L.formatSession(table([['Ana', -2], ['Ben', 2]])))
+      eq('negative buy-ins survive', handedBack.session.players[0].buyIns, -2)
+      eq('and still read as up', L.sessionNets(handedBack.session)[0].net, 200)
+
+      // The name is everything but the last two fields, so a name that is
+      // itself two words, or ends in a number, still comes back whole.
+      var awkward = L.parseSession('Buy-in = 100\nbig Ben 2 -50\nPlayer 2 1 -')
+      eq('a two-word name survives', awkward.session.players[0].name, 'big Ben')
+      eq('its buy-ins are right', awkward.session.players[0].buyIns, 2)
+      eq('a name ending in a number survives', awkward.session.players[1].name, 'Player 2')
+      eq('its buy-ins are right too', awkward.session.players[1].buyIns, 1)
+
+      var loose = L.parseSession('# mid-game\nBuy in: 100\nAna 2\nBen\t1\t-30\n')
+      eq('a looser buy-in line is read', loose.session.buyIn, 100)
+      eq('two fields means no cash-out yet', loose.session.players[0].cashOut, null)
+      eq('tabs are tolerated', loose.session.players[1].cashOut, -30)
+      eq('comments are skipped', loose.session.players.length, 2)
+
+      var twice = L.parseSession('Buy-in = 100\nAna 1 -\nAna 2 -40')
+      eq('a player listed twice adds up their buy-ins', twice.session.players[0].buyIns, 3)
+      eq('and a stated cash-out beats a blank', twice.session.players[0].cashOut, -40)
+
+      var junk = L.parseSession('Buy-in = 100\nlonely\nAna 1.5 -\nBen 1 -')
+      eq('the good line still lands', junk.session.players.length, 1)
+      eq('the bad ones are reported', junk.errors.length, 2)
+      eq('and say why', junk.errors[1].reason, 'whole numbers only')
+
+      var lyingFoot = L.parseSession('Buy-in = 100\nAna 1 50\nBen 1 -\nDiscrepancy = 0')
+      eq('a lying checksum is caught', lyingFoot.statedOk, false)
+      eq('and the players win', lyingFoot.totals.discrepancy, -50)
+
+      // The two formats must not be swappable, in either direction.
+      var notASession = L.parseSession(L.formatLedger(seed()))
+      eq('a ledger is refused as a session', notASession.ok, false)
+      ok('and says where it belongs', notASession.reason.indexOf('Ledger tab') !== -1, notASession.reason)
+
+      var notALedger = L.parseLedger(text)
+      eq('a session is refused as a ledger', notALedger.errors[0].reason, 'that is a poker session, not a ledger')
+      eq('and no phantom person is created', L.find(notALedger.entries, 'Buy-in ='), null)
+      eq('and the whole import is flagged', notALedger.looksLikeSession, true)
+      eq('a real ledger is not flagged', L.parseLedger(L.formatLedger(seed())).looksLikeSession, false)
+
       // ── folding a session into the ledger ─────────────────────────────────
 
       var book = [{ name: 'Ana', amount: 500 }, { name: 'Ben', amount: -500 }]

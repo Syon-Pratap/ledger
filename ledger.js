@@ -129,12 +129,23 @@
     var errors = []
     var seen = {}
     var stated = null
+    var looksLikeSession = false
 
     String(text)
       .split(/\r?\n/)
       .forEach(function (raw, i) {
         var line = raw.trim()
         if (!line || line.charAt(0) === '#') return
+
+        // A pasted poker session would otherwise land here as a person called
+        // "Buy-in =" worth 100, and its player lines would read as people whose
+        // names end in a buy-in count. One of these is enough to refuse the
+        // whole import — a half-understood session is worse than none.
+        if (BUYIN_LINE.test(line)) {
+          looksLikeSession = true
+          errors.push({ line: i + 1, text: raw, reason: 'that is a poker session, not a ledger' })
+          return
+        }
 
         var footer = line.match(DISCREPANCY_LINE)
         if (footer) {
@@ -191,6 +202,7 @@
       total: total,
       stated: stated,
       statedOk: stated === null ? null : stated === total,
+      looksLikeSession: looksLikeSession,
     }
   }
 
@@ -704,6 +716,148 @@
     return next
   }
 
+  // ── sessions as plain text ────────────────────────────────────────────────
+
+  /**
+   * A whole night, in the same spirit as the ledger format — something you can
+   * paste into a chat and somebody else can paste back in:
+   *
+   *     Buy-in = 100
+   *     Ana 3 -80
+   *     Ben 1 200
+   *     Cal 1 -
+   *     Discrepancy = 120
+   *
+   * Three fields per player: name, buy-ins, cash-out. A cash-out of `-` means
+   * they haven't settled yet. Export always writes all three, which is what
+   * keeps a multi-word name unambiguous — the name is simply everything except
+   * the last two tokens.
+   */
+  function formatSession(session) {
+    var lines = ['Buy-in = ' + session.buyIn]
+    session.players.forEach(function (p) {
+      lines.push(p.name + ' ' + p.buyIns + ' ' + (settled(p) ? p.cashOut : '-'))
+    })
+    lines.push('Discrepancy = ' + sessionTotals(session).discrepancy)
+    return lines.join('\n')
+  }
+
+  var BUYIN_LINE = /^buy-?\s?in\b\s*[:=]?\s*(.*)$/i
+
+  function parseSession(text) {
+    var players = []
+    var errors = []
+    var seen = {}
+    var buyIn = null
+    var stated = null
+
+    String(text)
+      .split(/\r?\n/)
+      .forEach(function (raw, i) {
+        var line = raw.trim()
+        if (!line || line.charAt(0) === '#') return
+
+        var head = line.match(BUYIN_LINE)
+        if (head) {
+          var value = parseAmount(head[1])
+          if (value.ok && value.value > 0) buyIn = value.value
+          else errors.push({ line: i + 1, text: raw, reason: 'buy-in must be a whole number above 0' })
+          return
+        }
+
+        var foot = line.match(DISCREPANCY_LINE)
+        if (foot) {
+          var claim = parseAmount(foot[1])
+          if (claim.ok) stated = claim.value
+          else errors.push({ line: i + 1, text: raw, reason: 'discrepancy is not a number' })
+          return
+        }
+
+        line = line.replace(/(\d),(?=\d)/g, '$1')
+        line = line.replace(/[:,\t]+/g, ' ').replace(/\s+/g, ' ')
+        var parts = line.split(' ')
+        if (parts.length < 2) {
+          errors.push({ line: i + 1, text: raw, reason: 'needs a name and a buy-in count' })
+          return
+        }
+
+        var buyIns = null
+        var cashOut = null
+
+        // Both trailing fields present is the shape export writes, and the only
+        // shape that stays unambiguous when a name itself ends in a number.
+        if (parts.length >= 3) {
+          var last = parts[parts.length - 1]
+          var lastOk = last === '-' || last === '—' ? { ok: true, value: null } : parseAmount(last)
+          if (lastOk.ok) {
+            var prev = parseAmount(parts[parts.length - 2])
+            if (prev.ok) {
+              cashOut = lastOk.value
+              buyIns = prev.value
+              parts = parts.slice(0, -2)
+            } else if (prev.reason === 'decimal') {
+              // A number, just not a whole one — say so, rather than falling
+              // through and complaining there is no buy-in count at all.
+              errors.push({ line: i + 1, text: raw, reason: 'whole numbers only' })
+              return
+            }
+            // Anything else there is part of the name, so let it fall through.
+          }
+        }
+
+        if (buyIns === null) {
+          var only = parseAmount(parts[parts.length - 1])
+          if (!only.ok) {
+            errors.push({
+              line: i + 1,
+              text: raw,
+              reason: only.reason === 'decimal' ? 'whole numbers only' : 'no buy-in count',
+            })
+            return
+          }
+          buyIns = only.value
+          parts = parts.slice(0, -1)
+        }
+
+        var name = parts.join(' ').trim()
+        if (!name) {
+          errors.push({ line: i + 1, text: raw, reason: 'no name' })
+          return
+        }
+
+        var k = key(name)
+        if (seen[k] !== undefined) {
+          // Same player twice: buy-ins add up, and a stated cash-out wins over
+          // a blank one, on the grounds that somebody bothered to write it.
+          players[seen[k]].buyIns += buyIns
+          if (cashOut !== null) players[seen[k]].cashOut = cashOut
+          return
+        }
+        seen[k] = players.length
+        players.push({ name: name, buyIns: buyIns, cashOut: cashOut })
+      })
+
+    if (buyIn === null) {
+      return {
+        ok: false,
+        reason: 'no "Buy-in = " line, so this is not a session. A ledger goes in the Ledger tab.',
+        errors: errors,
+      }
+    }
+
+    var session = { buyIn: buyIn, players: players }
+    var totals = sessionTotals(session)
+
+    return {
+      ok: true,
+      session: session,
+      errors: errors,
+      totals: totals,
+      stated: stated,
+      statedOk: stated === null ? null : stated === totals.discrepancy,
+    }
+  }
+
   // No opening balances live in this file, deliberately. The app starts empty
   // and the ledger arrives by import, so nobody's numbers are in the repo.
 
@@ -713,6 +867,8 @@
     sessionTotals: sessionTotals,
     balanceSession: balanceSession,
     mergeIntoLedger: mergeIntoLedger,
+    formatSession: formatSession,
+    parseSession: parseSession,
     key: key,
     rupees: rupees,
     signed: signed,
